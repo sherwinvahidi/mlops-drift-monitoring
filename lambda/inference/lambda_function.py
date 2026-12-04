@@ -135,6 +135,8 @@ def lambda_handler(event, context):
     print(json.dumps({
         "event": "prediction",
         "model_version": model["version"],
+        # Numeric copy for the ModelVersion metric ("v2" -> 2; "local" -> 0).
+        "model_version_num": int(model["version"][1:]) if model["version"][1:].isdigit() else 0,
         "probability": probability,
         "prediction": prediction,
         "latency_ms": latency_ms,

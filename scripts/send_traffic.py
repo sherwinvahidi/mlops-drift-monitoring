@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -79,6 +80,40 @@ def post(url: str, features: dict, attempts: int = 5) -> dict | None:
     return None
 
 
+def describe(rows: pd.DataFrame) -> str:
+    return (f"mean Age group {rows['Age'].mean():.1f}, mean BMI {rows['BMI'].mean():.1f}, "
+            f"true diabetes rate {rows[TARGET].mean():.2f}")
+
+
+@dataclass
+class SendSummary:
+    ok: int
+    failed: int
+    seconds: float
+    positive_rate: float
+    versions: list
+
+    def __str__(self) -> str:
+        return (f"{self.ok} ok, {self.failed} failed after retries, {self.seconds:.0f}s, "
+                f"predicted-positive rate {self.positive_rate:.2f}, model {self.versions}")
+
+
+def send_rows(url: str, rows: pd.DataFrame, workers: int = 5) -> SendSummary:
+    """POST every row (labels column dropped) in parallel; used by main() and demo.py."""
+    features = rows.drop(columns=[TARGET]).to_dict(orient="records")
+    start = time.time()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda f: post(url, f), features))
+    ok = [r for r in results if r is not None]
+    return SendSummary(
+        ok=len(ok),
+        failed=len(results) - len(ok),
+        seconds=time.time() - start,
+        positive_rate=sum(r["prediction"] for r in ok) / len(ok) if ok else 0.0,
+        versions=sorted({r["model_version"] for r in ok}),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="PredictUrl output of MlopsInferenceStack")
@@ -93,24 +128,11 @@ def main():
     args = parser.parse_args()
 
     rows = sample(test_split(), args.mode, args.n, args.seed, args.fraction)
-    features = rows.drop(columns=[TARGET]).to_dict(orient="records")
-    print(f"Sending {len(rows)} {args.mode} patients "
-          f"(mean Age {rows['Age'].mean():.1f}, mean BMI {rows['BMI'].mean():.1f}, "
-          f"true diabetes rate {rows[TARGET].mean():.2f})")
-
-    start = time.time()
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        results = list(pool.map(lambda f: post(args.url, f), features))
-    elapsed = time.time() - start
-
-    ok = [r for r in results if r is not None]
-    failed = len(results) - len(ok)
-    if not ok:
-        sys.exit(f"All {failed} requests failed")
-    positive = sum(r["prediction"] for r in ok) / len(ok)
-    versions = sorted({r["model_version"] for r in ok})
-    print(f"Done in {elapsed:.1f}s: {len(ok)} ok, {failed} failed after retries, "
-          f"predicted-positive rate {positive:.2f}, model {versions}")
+    print(f"Sending {len(rows)} {args.mode} patients ({describe(rows)})")
+    summary = send_rows(args.url, rows, args.workers)
+    print(summary)
+    if summary.ok == 0:
+        sys.exit("All requests failed")
 
     if args.labels_out:
         rows.to_csv(args.labels_out, index=False)
