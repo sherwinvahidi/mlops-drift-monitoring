@@ -1,0 +1,3 @@
+# Must match the xgboost version used in training/ (pip show xgboost).
+# xgboost-cpu: same library without the NVIDIA GPU dependency (~200 MB) Lambda can't use.
+xgboost-cpu==3.4.1
