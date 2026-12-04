@@ -27,9 +27,21 @@ class StorageStack(Stack):
         s3deploy.BucketDeployment(
             self,
             "DeployModelV1",
-            sources=[s3deploy.Source.asset("training/artifacts", exclude=["best_params.json"])],
+            sources=[s3deploy.Source.asset(
+                "training/artifacts", exclude=["best_params.json", "*.csv"]   # csv = local caches
+            )],
             destination_bucket=self.bucket,
             destination_key_prefix="models/v1/",
+            prune=False,
+        )
+
+        # The original training split, for the retraining lambda (original + new labels).
+        s3deploy.BucketDeployment(
+            self,
+            "DeployTrainingData",
+            sources=[s3deploy.Source.asset("training/data")],
+            destination_bucket=self.bucket,
+            destination_key_prefix="data/",
             prune=False,
         )
 

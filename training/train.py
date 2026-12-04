@@ -1,10 +1,14 @@
 """
-Offline training script (run once, locally).
+Offline training script (run once, locally). Also imported by the retraining lambda,
+so both use the same params, training code, and baseline format.
 
-Produces two files in training/artifacts/:
-  - model.joblib         the trained classifier
-  - baseline_stats.json  per-feature training distributions, used later by the
+Produces in training/artifacts/ (uploaded to s3://<bucket>/models/v1/):
+  - model.json           the trained XGBoost model (native format)
+  - baseline_stats.json  per-feature training distributions, used by the
                          drift lambda to compute PSI against live traffic
+  - metrics.json         test-set metrics
+And training/data/train.csv (uploaded to s3://<bucket>/data/): the training split,
+which the retraining lambda combines with newly labeled data.
 
 Run from the project root:
     python training/train.py
@@ -13,16 +17,16 @@ Run from the project root:
 import json
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import roc_auc_score, accuracy_score
-from ucimlrepo import fetch_ucirepo
 from xgboost import XGBClassifier
 
 # ---- Config -----------------------------------------------------------------
 OUTPUT_DIR = Path(__file__).parent / "artifacts"
+DATA_DIR = Path(__file__).parent / "data"
+TARGET = "Diabetes_binary"
 RANDOM_STATE = 42
 TEST_SIZE = 0.2
 CONTINUOUS_THRESHOLD = 20   
@@ -40,6 +44,10 @@ XGB_PARAMS = {
 
 def load_data():
     """Fetch the CDC Diabetes Health Indicators dataset (UCI id 891)."""
+    # Imported here, not at the top: the retraining lambda imports this file
+    # but never downloads from UCI, so its image doesn't need ucimlrepo.
+    from ucimlrepo import fetch_ucirepo
+
     dataset = fetch_ucirepo(id=891)
     X = dataset.data.features
     y = dataset.data.targets.values.ravel()
@@ -137,7 +145,11 @@ def main():
     with open(OUTPUT_DIR / "metrics.json", "w") as f:
         json.dump(metrics, f, indent=2)
 
-    print(f"Saved model, baseline, and metrics to {OUTPUT_DIR}")
+    # The training split, for the retraining lambda (original data + new labels).
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    X_train.assign(**{TARGET: y_train}).to_csv(DATA_DIR / "train.csv", index=False)
+
+    print(f"Saved model, baseline, and metrics to {OUTPUT_DIR}; training split to {DATA_DIR}")
 
 if __name__ == "__main__":
     main()

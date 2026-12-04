@@ -1,0 +1,4 @@
+# Same versions as training/ (pip show xgboost pandas scikit-learn).
+xgboost-cpu==3.4.1
+pandas==3.1.2
+scikit-learn==1.9.1

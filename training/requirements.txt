@@ -1,0 +1,8 @@
+# Local training / tuning / traffic script (not the CDK app).
+# Keep xgboost, pandas and scikit-learn in sync with lambda/*/requirements.txt.
+xgboost==3.4.1
+scikit-learn==1.9.1
+pandas==3.1.2
+numpy==2.5.5
+scipy==1.18.1
+ucimlrepo==0.0.7

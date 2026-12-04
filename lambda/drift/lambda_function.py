@@ -129,9 +129,11 @@ def lambda_handler(event, context):
     items = recent_predictions(window)
     metrics = [{"MetricName": "DriftSampleSize", "Value": len(items), "Unit": "Count"}]
 
-    # Too few predictions -> PSI is mostly noise. Publish no DriftScore at all;
-    # the alarm treats missing data as "not breaching".
+    # Too few predictions -> PSI is mostly noise, so report DriftScore = 0 ("no evidence
+    # of drift"). Publishing nothing instead would leave the alarm stuck: when the newest
+    # datapoints are missing, CloudWatch keeps evaluating the last one it has.
     if len(items) < min_samples:
+        metrics.append({"MetricName": "DriftScore", "Value": 0.0})
         cloudwatch.put_metric_data(Namespace=namespace, MetricData=metrics)
         result = {"status": "skipped", "samples": len(items), "min_samples": min_samples}
         print(json.dumps({"event": "drift_check", **result}))

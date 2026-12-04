@@ -12,3 +12,7 @@ cdk.out
 .DS_Store
 training/artifacts/
 *.joblib
+training/data/
+
+# Personal notes for Claude Code: account ID, URLs. Never push.
+CLAUDE.md

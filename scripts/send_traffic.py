@@ -17,6 +17,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -57,12 +58,25 @@ def sample(df: pd.DataFrame, mode: str, n: int, seed: int, fraction: float = 1.0
     ]).sample(frac=1, random_state=seed)   # shuffle so the two groups interleave
 
 
-def post(url: str, features: dict) -> dict:
+RETRYABLE = {429, 500, 502, 503, 504}   # API Gateway reports a throttled Lambda as 500
+
+
+def post(url: str, features: dict, attempts: int = 5) -> dict | None:
+    """POST one patient; retry throttling/transient errors with exponential backoff."""
     req = urllib.request.Request(
         url, data=json.dumps(features).encode(), headers={"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read())
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRYABLE:
+                raise
+        except urllib.error.URLError:
+            pass
+        time.sleep(0.5 * 2 ** attempt)   # 0.5, 1, 2, 4 s
+    return None
 
 
 def main():
@@ -73,7 +87,8 @@ def main():
     parser.add_argument("--fraction", type=float, default=1.0,
                         help="drifted mode: share of patients from the new clinic (0-1)")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--workers", type=int, default=10, help="parallel requests")
+    # Keep below the account's Lambda concurrency limit (10 on new accounts).
+    parser.add_argument("--workers", type=int, default=5, help="parallel requests")
     parser.add_argument("--labels-out", help="CSV path for the sent rows + true labels")
     args = parser.parse_args()
 
@@ -88,9 +103,14 @@ def main():
         results = list(pool.map(lambda f: post(args.url, f), features))
     elapsed = time.time() - start
 
-    positive = sum(r["prediction"] for r in results) / len(results)
-    versions = sorted({r["model_version"] for r in results})
-    print(f"Done in {elapsed:.1f}s: predicted-positive rate {positive:.2f}, model {versions}")
+    ok = [r for r in results if r is not None]
+    failed = len(results) - len(ok)
+    if not ok:
+        sys.exit(f"All {failed} requests failed")
+    positive = sum(r["prediction"] for r in ok) / len(ok)
+    versions = sorted({r["model_version"] for r in ok})
+    print(f"Done in {elapsed:.1f}s: {len(ok)} ok, {failed} failed after retries, "
+          f"predicted-positive rate {positive:.2f}, model {versions}")
 
     if args.labels_out:
         rows.to_csv(args.labels_out, index=False)

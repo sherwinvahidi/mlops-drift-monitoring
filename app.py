@@ -3,6 +3,7 @@ import aws_cdk as cdk
 
 from final.inference_stack import InferenceStack
 from final.monitoring_stack import MonitoringStack
+from final.retraining_stack import RetrainingStack
 from final.storage_stack import StorageStack
 
 # "Mlops" prefix: this account already has a DriverStack from an earlier assignment.
@@ -27,6 +28,15 @@ monitoring = MonitoringStack(
     bucket=storage.bucket,
     model_version_param=storage.model_version_param,
     predictions_table=storage.predictions_table,
+    env=env,
+)
+
+retraining = RetrainingStack(
+    app,
+    "MlopsRetrainingStack",
+    bucket=storage.bucket,
+    model_version_param=storage.model_version_param,
+    drift_alarm=monitoring.drift_alarm,
     env=env,
 )
 
